@@ -9,8 +9,10 @@ class Renderer:
         
         pygame.init()
         self.screen = pygame.display.set_mode((self.width, self.height))
-        pygame.display.set_caption("PCB Auto-Router - Multi-Net Sequential")
+        pygame.display.set_caption("PCB Auto-Router - EDA Interface")
         
+        pygame.font.init()
+        self.font = pygame.font.SysFont('Consolas', 14, bold=True)
         # Base Colors
         self.BG_COLOR = (30, 30, 30)
         self.GRID_COLOR = (50, 50, 50)
@@ -33,18 +35,30 @@ class Renderer:
                 elif node.visited:
                     pygame.draw.rect(self.screen, self.VISITED_COLOR, rect)
                     
+                # Draw the faint grid lines
                 pygame.draw.rect(self.screen, self.GRID_COLOR, rect, 1)
 
-        # 2. Draw all Nets (Overwrites the red obstacles for locked traces)
+        # 2. Draw all Nets as Continuous Lines
         for net in nets:
-            # Draw the trace path
-            if net.path:
+            if net.path and len(net.path) > 1:
+                # Calculate the center pixel of each node in the path
+                points = []
                 for node in net.path:
-                    rect = pygame.Rect(node.x * self.cell_size, node.y * self.cell_size, self.cell_size, self.cell_size)
-                    pygame.draw.rect(self.screen, net.color, rect)
-                    pygame.draw.rect(self.screen, self.GRID_COLOR, rect, 1)
+                    center_x = (node.x * self.cell_size) + (self.cell_size // 2)
+                    center_y = (node.y * self.cell_size) + (self.cell_size // 2)
+                    points.append((center_x, center_y))
+                
+                # Determine trace thickness (e.g., 35% of the cell size)
+                trace_thickness = max(2, int(self.cell_size * 0.35))
+                
+                # Draw the continuous line connecting all centers
+                pygame.draw.lines(self.screen, net.color, False, points, trace_thickness)
+                
+                # Draw circles at the joints to make the 45-degree bends look smooth
+                for pt in points:
+                    pygame.draw.circle(self.screen, net.color, pt, trace_thickness // 2)
 
-            # Draw Start and End Pads using the net's specific color
+            # 3. Draw Start and End Pads (kept as blocks)
             start_rect = pygame.Rect(net.start_node.x * self.cell_size, net.start_node.y * self.cell_size, self.cell_size, self.cell_size)
             end_rect = pygame.Rect(net.end_node.x * self.cell_size, net.end_node.y * self.cell_size, self.cell_size, self.cell_size)
             
@@ -55,26 +69,30 @@ class Renderer:
             pygame.draw.rect(self.screen, self.PAD_BORDER, start_rect, 2)
             pygame.draw.rect(self.screen, self.PAD_BORDER, end_rect, 2)
 
-        pygame.display.flip()
-
     def draw_components(self, components):
-        """Renders realistic physical chips on the board."""
-        CHIP_BODY_COLOR = (40, 40, 45)    # Dark silicon grey
+        """Renders physical chips with silkscreen labels and Pin 1 indicators."""
         CHIP_BORDER_COLOR = (100, 100, 110)
-        PIN_COLOR = (192, 192, 192)       # Silver metallic
+        PIN_COLOR = (192, 192, 192)       
+        PIN_1_COLOR = (255, 200, 50)      # Gold marker for orientation
+        TEXT_COLOR = (220, 220, 220)      # White silkscreen
         
         for comp in components:
-            # Draw the solid silicon body
+            # 1. Draw the component body
             body_rect = pygame.Rect(
                 comp.start_x * self.cell_size, 
                 comp.start_y * self.cell_size, 
                 comp.width * self.cell_size, 
                 comp.height * self.cell_size
             )
-            pygame.draw.rect(self.screen, CHIP_BODY_COLOR, body_rect)
+            pygame.draw.rect(self.screen, comp.body_color, body_rect)
             pygame.draw.rect(self.screen, CHIP_BORDER_COLOR, body_rect, 2)
 
-            # Draw the metallic pins
+            # 2. Draw the Silkscreen Reference Designator (U1, R1) in the center
+            text_surface = self.font.render(comp.ref_des, True, TEXT_COLOR)
+            text_rect = text_surface.get_rect(center=body_rect.center)
+            self.screen.blit(text_surface, text_rect)
+
+            # 3. Draw the pins
             for pin_name, node in comp.pins.items():
                 pin_rect = pygame.Rect(
                     node.x * self.cell_size, 
@@ -82,5 +100,9 @@ class Renderer:
                     self.cell_size, 
                     self.cell_size
                 )
-                pygame.draw.rect(self.screen, PIN_COLOR, pin_rect)
-                pygame.draw.rect(self.screen, (0,0,0), pin_rect, 1) # Dark outline for the pin
+                
+                # Highlight Pin 1
+                color = PIN_1_COLOR if pin_name == comp.pin_1_name else PIN_COLOR
+                
+                pygame.draw.rect(self.screen, color, pin_rect)
+                pygame.draw.rect(self.screen, (0,0,0), pin_rect, 1)

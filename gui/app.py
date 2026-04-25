@@ -6,14 +6,17 @@ from gui.renderer import Renderer
 from utils.map_loader import MapLoader
 from utils.metrics_logger import MetricsLogger
 
+from maps.map1 import load_map
+
 class App:
     def __init__(self):
-        # 1. Load the environment using the abstracted MapLoader
-        # self.grid, self.manager, self.components = MapLoader.load_deadlock_test()
-        self.grid, self.manager, self.components = MapLoader.load_microcontroller_board()
+        # Load the environment directly from the map file
+        self.grid, self.manager, self.components = load_map()
         
+        # --- THESE WERE MISSING! ---
         self.router = AStarRouter(self.grid)
         self.current_net = None
+        # ---------------------------
         
         # Adjusted cell_size to 20 to fit the larger 40x30 MCU map on screen
         self.renderer = Renderer(self.grid, cell_size=20) 
@@ -21,7 +24,7 @@ class App:
         self.clock = pygame.time.Clock()
         self.steps_per_frame = 10
         
-        # 2. Metrics Tracking Restored
+        # Metrics Tracking Restored
         self.logger = MetricsLogger()
         self.total_compute_time = 0.0
         self.metrics_saved = False
