@@ -1,37 +1,43 @@
 import pygame
 import sys
-from core.grid import Grid
-from core.net import Net
+from core.net import Net # Needed for the dummy net in metrics
 from core.astar_router import AStarRouter
 from gui.renderer import Renderer
-from utils.metrics_logger import MetricsLogger # <-- 1. Import the Logger
+from utils.map_loader import MapLoader
+from utils.metrics_logger import MetricsLogger
 
 class App:
     def __init__(self):
-        self.grid = Grid(30, 20)
-        self._setup_obstacles()
-        
-        start_node = self.grid.get_node(2, 10)
-        end_node = self.grid.get_node(25, 10)
-        self.net1 = Net(start_node, end_node)
+        # 1. Load the environment using the abstracted MapLoader
+        # self.grid, self.manager, self.components = MapLoader.load_deadlock_test()
+        self.grid, self.manager, self.components = MapLoader.load_microcontroller_board()
         
         self.router = AStarRouter(self.grid)
-        self.router.initialize_search(self.net1)
+        self.current_net = None
         
-        self.renderer = Renderer(self.grid, cell_size=25)
+        # Adjusted cell_size to 20 to fit the larger 40x30 MCU map on screen
+        self.renderer = Renderer(self.grid, cell_size=20) 
         self.running = True
         self.clock = pygame.time.Clock()
-        self.steps_per_frame = 3
+        self.steps_per_frame = 10
         
-        # 2. Initialize tracking variables
+        # 2. Metrics Tracking Restored
         self.logger = MetricsLogger()
         self.total_compute_time = 0.0
         self.metrics_saved = False
+        
+        self.manager.sort_nets_shortest_first()
+        self._load_next_net()
 
-    def _setup_obstacles(self):
-        for x in range(10, 15):
-            for y in range(5, 15):
-                self.grid.add_obstacle(x, y)
+    def _load_next_net(self):
+        """Pulls the next net from the queue and resets the search canvas."""
+        self.current_net = self.manager.get_next_net()
+        
+        if self.current_net:
+            print(f"--- Starting Route for Net from ({self.current_net.start_node.x}, {self.current_net.start_node.y}) ---")
+            self.router.initialize_search(self.current_net)
+        else:
+            print("--- All nets processed ---")
 
     def process_events(self):
         for event in pygame.event.get():
@@ -39,27 +45,46 @@ class App:
                 self.running = False
 
     def update(self):
-        if not self.router.is_finished:
-            
-            # 3. Start timer right before the math begins
+        # 3. Route processing with performance tracking
+        if self.current_net and not self.router.is_finished:
             self.logger.start_timer()
             
             for _ in range(self.steps_per_frame):
                 result = self.router.step()
-                if result is not None:
+                
+                # NET ROUTED SUCCESSFULLY
+                if result is True:
+                    print("Path found! Locking trace into grid.")
+                    self.grid.lock_path(self.current_net)    
+                    self.grid.reset_search_states()          
+                    self._load_next_net()                    
                     break 
                     
-            # 4. Stop timer immediately after and accumulate
+                # DEADLOCK DETECTED
+                elif result is False:
+                    print("DEADLOCK DETECTED! Net blocked by existing traces.")
+                    self.grid.reset_search_states()
+                    self._load_next_net()
+                    break
+
             elapsed = self.logger.stop_timer()
             self.total_compute_time += elapsed
 
-        # 5. Save metrics exactly once when finished
-        elif not self.metrics_saved:
-            self.logger.log_metrics("AStar_8Way", self.grid, self.net1, self.total_compute_time)
+        # 4. Save metrics once all routing is finished
+        elif not self.current_net and not self.metrics_saved:
+            # Passing a dummy net just to log total board time and visited nodes
+            dummy_net = Net(self.grid.get_node(0,0), self.grid.get_node(0,0))
+            self.logger.log_metrics("AStar_MultiNet", self.grid, dummy_net, self.total_compute_time)
             self.metrics_saved = True
 
     def render(self):
-        self.renderer.draw(self.net1)
+        # 5. Corrected single render loop
+        self.renderer.draw(self.manager.get_all_nets())
+        
+        if hasattr(self, 'components') and self.components:
+            self.renderer.draw_components(self.components)
+            
+        pygame.display.flip() # Push the final frame to the monitor
 
     def run(self):
         while self.running:

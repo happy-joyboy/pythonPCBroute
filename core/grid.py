@@ -41,3 +41,27 @@ class Grid:
         node = self.get_node(x, y)
         if node:
             node.is_obstacle = True
+
+    def lock_path(self, net):
+        """
+        Turns a successfully routed net's path into permanent obstacles.
+        This ensures subsequent nets cannot short-circuit across it.
+        """
+        if not net.path:
+            return
+            
+        for node in net.path:
+            # By setting this to True, get_neighbors() will automatically 
+            # prevent future nets from stepping on these coordinates.
+            node.is_obstacle = True
+            
+        print(f"[GRID] Locked path for net from ({net.start_node.x}, {net.start_node.y}) to ({net.end_node.x}, {net.end_node.y}).")
+
+    def reset_search_states(self):
+        """
+        Loops through the entire matrix and clears the 'visited' and 'parent' 
+        flags so the A* router starts with a fresh mathematical canvas.
+        """
+        for x in range(self.width):
+            for y in range(self.height):
+                self.matrix[x][y].reset_search_state()
